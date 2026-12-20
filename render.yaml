@@ -1,0 +1,24 @@
+services:
+  - type: cron
+    name: oci-capacity-monitor
+    runtime: python
+    region: frankfurt
+    plan: 0.5c-512mb
+    schedule: "*/5 * * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -u monitor.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.12
+      - key: OCI_REGION
+        value: eu-frankfurt-1
+      - key: OCI_TENANCY_OCID
+        sync: false
+      - key: OCI_USER_OCID
+        sync: false
+      - key: OCI_FINGERPRINT
+        sync: false
+      - key: OCI_PRIVATE_KEY_B64
+        sync: false
+      - key: SLACK_WEBHOOK_URL
+        sync: false
