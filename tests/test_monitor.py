@@ -1,5 +1,6 @@
 import os
 import unittest
+import base64
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -41,6 +42,33 @@ class MonitorTests(unittest.TestCase):
 
     def test_missing_secret(self):
         with patch.dict(os.environ, {"OCI_REGION": "eu-frankfurt-1"}, clear=True):
+            with self.assertRaisesRegex(ValueError, "OCI_PRIVATE_KEY_B64"):
+                monitor.config_for(Mock())
+
+    def test_base64_private_key_accepts_whitespace(self):
+        pem = "-----BEGIN PRIVATE KEY-----\nkey-material\n-----END PRIVATE KEY-----\n"
+        encoded = base64.b64encode(pem.encode("ascii")).decode("ascii")
+        env = {
+            "OCI_REGION": "eu-frankfurt-1",
+            "OCI_TENANCY_OCID": "test-tenancy",
+            "OCI_USER_OCID": "test-user",
+            "OCI_FINGERPRINT": "test-fingerprint",
+            "OCI_PRIVATE_KEY_B64": "\n".join(encoded[i:i + 20] for i in range(0, len(encoded), 20)),
+        }
+        sdk = Mock()
+        with patch.dict(os.environ, env, clear=True):
+            config = monitor.config_for(sdk)
+        self.assertEqual(config["key_content"], pem)
+        sdk.config.validate_config.assert_called_once_with(config)
+
+    def test_invalid_private_key_base64(self):
+        with patch.dict(os.environ, {
+            "OCI_REGION": "eu-frankfurt-1",
+            "OCI_TENANCY_OCID": "test-tenancy",
+            "OCI_USER_OCID": "test-user",
+            "OCI_FINGERPRINT": "test-fingerprint",
+            "OCI_PRIVATE_KEY_B64": "not valid base64",
+        }, clear=True):
             with self.assertRaisesRegex(ValueError, "OCI_PRIVATE_KEY_B64"):
                 monitor.config_for(Mock())
 

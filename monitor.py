@@ -1,5 +1,6 @@
 """One-shot OCI capacity monitor. Never provisions compute instances."""
 import base64
+import binascii
 import json
 import logging
 import os
@@ -34,6 +35,19 @@ class Result:
         return f"{self.ad} | {self.shape} | {size} | {self.status}{count}"
 
 
+def decode_private_key(value):
+    compact = "".join(value.split())
+    if not compact:
+        raise ValueError("OCI_PRIVATE_KEY_B64 is empty")
+    try:
+        key = base64.b64decode(compact, validate=True).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError):
+        raise ValueError("OCI_PRIVATE_KEY_B64 is not valid base64 or contains invalid text") from None
+    if "-----BEGIN " not in key or "PRIVATE KEY-----" not in key:
+        raise ValueError("OCI_PRIVATE_KEY_B64 does not decode to a PEM private key")
+    return key
+
+
 def config_for(sdk):
     fields = {"user": "OCI_USER_OCID", "tenancy": "OCI_TENANCY_OCID",
               "fingerprint": "OCI_FINGERPRINT", "region": "OCI_REGION"}
@@ -45,7 +59,7 @@ def config_for(sdk):
         if missing:
             raise ValueError("Missing environment variables: " + ", ".join(missing))
         config = {k: os.environ[v] for k, v in fields.items()}
-        config["key_content"] = base64.b64decode(key, validate=True).decode("utf-8")
+        config["key_content"] = decode_private_key(key)
         if os.getenv("OCI_KEY_PASSPHRASE"):
             config["pass_phrase"] = os.environ["OCI_KEY_PASSPHRASE"]
         sdk.config.validate_config(config)
@@ -162,6 +176,7 @@ if __name__ == "__main__":
         # Keep secrets out of logs even if SDK or HTTP exceptions include URLs.
         LOG.error("Run failed (%s, HTTP %s, code %s)", type(exc).__name__,
                   getattr(exc, "status", "?"), getattr(exc, "code", "?"))
-        if isinstance(exc, ValueError) and str(exc).startswith(("Missing environment variables:", "SLACK_WEBHOOK_URL must")):
+        if isinstance(exc, ValueError) and str(exc).startswith(
+                ("Missing environment variables:", "SLACK_WEBHOOK_URL must", "OCI_PRIVATE_KEY_B64")):
             LOG.error("%s", exc)
         sys.exit(1)
