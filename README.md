@@ -27,21 +27,21 @@ Allow group CapacityMonitors to manage compute-capacity-reports in tenancy
 
 For an identity-domain group outside the default domain, qualify the group name with the domain as OCI requires. The account must also be able to list availability domains (normally available to authenticated users; verify with the local dry run). Do not grant instance-management rights. Regenerate the API signing key if it is ever exposed. Never commit your private key or actual .env.
 
-Add the following to Render's Environment settings (from the dedicated user's OCI API key config):
+Configure these values as GitHub Actions repository secrets (recommended) or Render environment secrets (optional), using the dedicated user's OCI API key config:
 - OCI_USER_OCID = user
 - OCI_TENANCY_OCID = tenancy
 - OCI_FINGERPRINT = fingerprint
-- OCI_REGION = your home region (default in Blueprint: eu-frankfurt-1)
+- OCI_REGION = your home region (defaults to eu-frankfurt-1)
 - OCI_PRIVATE_KEY_B64 = output of `base64 -w0 ~/.oci/oci_api_key.pem` (use the actual key path)
 - OCI_KEY_PASSPHRASE = only if the key is encrypted
 
-Base64 is not encryption. Treat that value exactly like the private key. Paste it directly into Render's secret environment field, not into GitHub or chat. Alternatively use the local config when running in WSL.
+Base64 is not encryption. Treat that value exactly like the private key. Store it only as an Actions repository secret or Render secret; never in a committed file or chat. Alternatively use the local config when running in WSL.
 
 ## Slack alert setup
 
-Create or reuse an incoming Slack webhook. Set SLACK_WEBHOOK_URL to the full working HTTPS webhook URL in Render's Environment settings. Never commit it, even in a private repo.
+Create or reuse an incoming Slack webhook. Set SLACK_WEBHOOK_URL to the full working HTTPS webhook URL as an Actions repository secret or Render environment secret. Never commit it, even in a private repo.
 
-If it is not configured, results are visible only in Render logs. With Slack configured, the monitor sends one message per run containing all available configurations. Alerts repeat on subsequent available runs: Render cron jobs do not have persistent disks. Suspend the cron job after successfully provisioning.
+If it is not configured, the local monitor logs results only; the Actions workflow requires a Slack secret. With Slack configured, the monitor sends one message per run containing all available configurations. Alerts repeat on subsequent available runs because no persistent alert state is stored. Disable the scheduled workflow or suspend the Render cron job after successfully provisioning.
 
 Test the notification from WSL using your existing environment variable:
 
@@ -52,7 +52,20 @@ python monitor.py --test-notification
 
 This sends a single test message without contacting OCI. It requires the webhook to already be set in your shell.
 
-## Deploy on Render
+## Run free with GitHub Actions (recommended)
+
+The committed workflow at `.github/workflows/monitor.yml` runs every five minutes (UTC, at minutes 2, 7, 12, etc.) on a standard GitHub-hosted Ubuntu runner. Standard runners are free for public repositories. Scheduled runs can be delayed; GitHub also disables schedules in public repos after 60 days without repository activity.
+
+1. Open [repository Actions Secrets](https://github.com/5othis/oci-monitor/settings/secrets/actions).
+2. Add repository secrets `OCI_TENANCY_OCID`, `OCI_USER_OCID`, `OCI_FINGERPRINT`, `OCI_PRIVATE_KEY_B64` and `SLACK_WEBHOOK_URL`. Set `OCI_REGION` if your home region is not Frankfurt, and `OCI_KEY_PASSPHRASE` only for an encrypted OCI API key.
+3. Open [OCI capacity monitor](https://github.com/5othis/oci-monitor/actions/workflows/monitor.yml) and select Run workflow. Select **Send a Slack test message without querying OCI** to test just the webhook. Then run again with the option unchecked to check real capacity once.
+4. Review the run log. Future runs are scheduled automatically. Disable the workflow when no longer needed (Actions > OCI capacity monitor > menu > Disable workflow).
+
+Secrets are passed only to the monitoring step. Workflow runs have read-only repository permissions and do not provision resources. Missing required secrets fail the job with the secret name only.
+
+Do not run both Render and GitHub Actions unless duplicate alerts and Render charges are intentional.
+
+## Deploy on Render (optional paid fallback)
 
 Connect the GitHub repository through New > Blueprint (uses render.yaml). Review the bill before confirming; Render cron jobs have a minimum charge of $1 per service per month, with additional execution time billed as applicable.
 
